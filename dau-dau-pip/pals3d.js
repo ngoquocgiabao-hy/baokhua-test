@@ -272,6 +272,14 @@
       }
       return null;
     }
+    partPoint(part) {
+      const R = this.R, cat = this.kind === 'cat', A = {
+        head: [R.head, [0, 1.3, 0.55]], ears: [R.ears[1], cat ? [0, 0.2, 0.16] : [0.12, -0.45, 0.2]], tummy: [R.body, [0, 0.72, 0.76]],
+        hands: [R.arms[1], [0, -0.58, 0.17]], feet: [R.body, [0.37, 0.16, 0.66]] }[part];
+      if (!A) return null; this.R.rig.updateMatrixWorld(true);
+      const v = new T.Vector3(...A[1]); A[0].localToWorld(v); v.project(this.camera);
+      const r = this.el.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+    }
     mouthPoint() {
       const v = new T.Vector3(); this.R.mouth.getWorldPosition(v); v.project(this.camera);
       const r = this.el.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
@@ -298,15 +306,17 @@
       if (has('showtail')) ry = -0.85 * Math.min(1, age('showtail') * 3);
       if (has('spin')) ry = ((age('spin') % 1) / 1) * Math.PI * 2;
       if (has('giggle')) rz = 0.07 * Math.sin(t * 42);
+      if (has('dance')) { rz += 0.11 * Math.sin(t * 9); py += 0.09 * Math.abs(Math.sin(t * 9)); }
       R.rig.position.y = py; R.rig.rotation.set(0, ry, rz); R.rig.scale.set(sx, sy, sx);
       const bs = 1 - py * 0.5; this.blob.scale.set(bs, bs, 1); this.blob.material.opacity = 0.6 * bs;
 
       const tgt = this.target || this.camera.position;
       const hp = new T.Vector3(); R.head.getWorldPosition(hp);
       let wantY = clamp(Math.atan2(tgt.x - hp.x, tgt.z - hp.z) * 0.5, 0.42), wantX = clamp(-Math.atan2(tgt.y - hp.y - 0.7, Math.hypot(tgt.x - hp.x, tgt.z - hp.z)) * 0.4, 0.28);
-      if (sleep || has('spin')) { wantY = 0; wantX = 0; }
+      if (sleep || has('spin') || has('still')) { wantY = 0; wantX = 0; }
       this.hy += (wantY - this.hy) * k * 0.6; this.hx += (wantX - this.hx) * k * 0.6;
-      let hx = this.hx, hy = this.hy, hz = 0.045 * Math.sin(t * 1.3);
+      let hx = this.hx, hy = this.hy, hz = has('still') ? 0 : 0.045 * Math.sin(t * 1.3);
+      if (has('dance')) hz += 0.12 * Math.sin(t * 9 + 1);
       if (sleep) { hx = 0.28; hz = 0.12 + 0.03 * Math.sin(t * 1.3); }
       if (has('listen')) hz = 0.24;
       if (has('nod')) hx += 0.24 * Math.max(0, Math.sin(age('nod') * Math.PI * 4));
@@ -347,6 +357,7 @@
         if (has('clap')) { const c = 0.5 + 0.5 * Math.sin(age('clap') * 22); z = s * 0.22 - s * 0.95 * c; x = -0.75; }
         if (has('wave') && i === 1) { z = 2.45 + 0.3 * Math.sin(age('wave') * 15); x = -0.2; }
         if (joy && !has('clap') && !has('wave')) { z = s * 0.7; x = -0.3; }
+        if (has('dance')) { z = s * (1.1 + 0.45 * Math.sin(t * 9 + i * Math.PI)); x = -0.25; }
         g.rotation.z += (z - g.rotation.z) * Math.min(1, dt * 16); g.rotation.x += (x - g.rotation.x) * Math.min(1, dt * 16);
         g.visible = !has('peek') && !(has('nose') && i === 1);
       });
