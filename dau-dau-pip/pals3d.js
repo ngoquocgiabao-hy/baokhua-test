@@ -208,6 +208,52 @@
     const tex = pm.fromScene(s, 0.04).texture; pm.dispose(); g.dispose(); return tex;
   }
 
+  function pjTex(base, dot) {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+    x.fillStyle = base; x.fillRect(0, 0, 256, 256); x.fillStyle = dot;
+    for (let i = 0; i < 22; i++) {
+      const px = (i * 97) % 256, py = (i * 61 + (i % 3) * 40) % 256, r = 7 + (i % 3) * 2;
+      x.beginPath(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? r * 0.45 : r, a = k * Math.PI / 5 - Math.PI / 2; x.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); } x.fill();
+    }
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 1); t.encoding = T.sRGBEncoding; return t;
+  }
+  function buildAcc(pal, name) {
+    const R = pal.R, cat = pal.kind === 'cat', g = new T.Group(); g.visible = false;
+    const white = fur('#ffffff');
+    if (name === 'cap') {
+      const m = flat(cat ? '#8a5cf0' : '#3f7be0', 0.75);
+      g.position.set(cat ? 0.05 : 0.12, cat ? 1.4 : 1.42, cat ? -0.12 : 0); g.rotation.z = -0.38; R.head.add(g);
+      E(g, GEO.cone, m, [0.56, 1.0, 0.56], [0, 0.5, 0], 'head');
+      E(g, GEO.torus, white, [0.56, 0.56, 0.7], [0, 0.03, 0], 'head', [Math.PI / 2, 0, 0]);
+      const tip = new T.Group(); tip.position.set(0, 1.0, 0); g.add(tip); E(tip, GEO.sph, white, [0.15, 0.15, 0.15], [0.06, 0, 0], 'head');
+      g.userData.tip = tip;
+    } else if (name === 'bow') {
+      const m = gloss(cat ? '#ff5fa2' : '#ff4f7a', 0.3);
+      g.position.set(-0.46, 1.33, cat ? 0.5 : 0.42); g.rotation.set(0.3, -0.3, 0.38); R.head.add(g);
+      E(g, GEO.sph, m, [0.085, 0.085, 0.07], [0, 0, 0.02], 'head');
+      for (const s of [-1, 1]) {
+        E(g, GEO.cone, m, [0.15, 0.24, 0.08], [s * 0.16, 0, 0], 'head', [0, 0, s * Math.PI / 2]);
+        E(g, GEO.cone, m, [0.05, 0.16, 0.03], [s * 0.05, -0.12, 0], 'head', [0, 0, Math.PI + s * 0.35]);
+      }
+    } else if (name === 'pj') {
+      const m = new T.MeshStandardMaterial({ map: pjTex(cat ? '#b28cff' : '#6fa8f5', '#ffe066'), roughness: 0.82 });
+      R.body.add(g); const pc = [0, 0.98, 0], pr = [0.82, 0.74, 0.8];
+      E(g, GEO.sph, m, pr, pc, 'tummy');
+      for (const y of [1.18, 0.96, 0.74]) E(g, GEO.sphL, white, [0.045, 0.045, 0.03], [0, y, zOn(pc, pr, 0, y) + 0.005], 'tummy');
+      g.userData.sleeves = R.arms.map(a => { const sg = new T.Group(); sg.visible = false; a.add(sg); E(sg, GEO.sph, m, [0.185, 0.3, 0.185], [0, -0.22, 0], 'hands'); return sg; });
+    }
+    g.traverse(o => { if (o.isMesh) pal.meshes.push(o); });
+    if (g.userData.sleeves) g.userData.sleeves.forEach(sg => sg.traverse(o => { if (o.isMesh) pal.meshes.push(o); }));
+    return g;
+  }
+
+  const Q = { lvl: 0, ema: 16, changed: 0 };
+  const DPR = () => Math.min(2, window.devicePixelRatio || 1);
+  const qPR = () => Q.lvl >= 3 ? 1 : Q.lvl >= 1 ? Math.min(1.25, DPR()) : DPR();
+  function applyQ(p) {
+    p.renderer.setPixelRatio(qPR()); p.sized = false;
+    p.key.castShadow = Q.lvl < 2; p.ground.visible = Q.lvl < 2;
+  }
   const LIVE = new Set();
   const RC = new T.Raycaster(), V2 = new T.Vector2(), V3 = new T.Vector3(), PLANE = new T.Plane(new T.Vector3(0, 0, 1), -1.8);
   const visible = o => { while (o) { if (!o.visible) return false; o = o.parent; } return true; };
@@ -220,7 +266,7 @@
       const cv = document.createElement('canvas'); el.appendChild(cv);
       this.zz = document.createElement('span'); this.zz.className = 'zzz'; this.zz.textContent = 'z z Z'; el.appendChild(this.zz);
       const r = this.renderer = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, powerPreference: 'low-power' });
-      r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.outputEncoding = T.sRGBEncoding;
+      r.setPixelRatio(qPR()); r.outputEncoding = T.sRGBEncoding;
       r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
       r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.setClearColor(0x000000, 0);
       const sc = this.scene = new T.Scene(); this.camera = new T.PerspectiveCamera(28, 1, 0.1, 60);
@@ -228,10 +274,10 @@
       sc.add(new T.HemisphereLight(C('#fff6e8'), C(kind === 'dog' ? '#e7a86f' : '#86b9ee'), 0.4));
       const key = new T.DirectionalLight(C('#fff1de'), 1.55); key.position.set(2.4, 5, 4.2); key.castShadow = true;
       key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -2.3, right: 2.3, top: 4, bottom: -0.6, near: 1, far: 15 });
-      key.shadow.radius = 4; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02; sc.add(key);
+      key.shadow.radius = 4; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02; sc.add(key); this.key = key;
       const fill = new T.DirectionalLight(C('#dbe9ff'), 0.4); fill.position.set(-3.5, 2.2, 3); sc.add(fill);
       const rim = new T.DirectionalLight(C('#ffffff'), 0.95); rim.position.set(-1.5, 3.6, -4); sc.add(rim);
-      const ground = new T.Mesh(new T.PlaneGeometry(7, 7), new T.ShadowMaterial({ opacity: 0.14 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; sc.add(ground);
+      const ground = new T.Mesh(new T.PlaneGeometry(7, 7), new T.ShadowMaterial({ opacity: 0.14 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; sc.add(ground); this.ground = ground;
       this.blob = new T.Mesh(new T.PlaneGeometry(2.5, 1.7), new T.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: 0.6 }));
       this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.004; sc.add(this.blob);
       const b = kind === 'dog' ? buildDog() : buildCat(); this.R = b.R; this.M = b.M; this.H = b.H; this.W = b.W; sc.add(this.R.rig);
@@ -244,6 +290,8 @@
         toggle(c, v) { if (v === undefined ? !self.states.has(c) : v) this.add(c); else this.remove(c); }
       };
       this.m = 0; this.target = null; this.hy = 0; this.hx = 0; this.glowUntil = {}; this.glowMesh = {};
+      this.acc = {}; this.mo = { py: 0, ry: 0, rz: 0, sx: 1, sy: 1 }; this.lastT = 0;
+      if (Q.lvl) applyQ(this);
       this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el);
       LIVE.add(this);
     }
@@ -275,7 +323,10 @@
     partPoint(part) {
       const R = this.R, cat = this.kind === 'cat', A = {
         head: [R.head, [0, 1.3, 0.55]], ears: [R.ears[1], cat ? [0, 0.2, 0.16] : [0.12, -0.45, 0.2]], tummy: [R.body, [0, 0.72, 0.76]],
-        hands: [R.arms[1], [0, -0.58, 0.17]], feet: [R.body, [0.37, 0.16, 0.66]] }[part];
+        hands: [R.arms[1], [0, -0.58, 0.17]], feet: [R.body, [0.37, 0.16, 0.66]],
+        handsL: [R.arms[0], [0, -0.58, 0.17]], mouth: [R.mouth, [0, -0.06, 0.05]], mouthL: [R.mouth, [-0.16, -0.04, 0.03]], mouthR: [R.mouth, [0.16, -0.04, 0.03]],
+        crown: [R.head, [0, 1.42, 0.5]], cheekL: [R.head, [-0.62, 0.6, 0.55]], cheekR: [R.head, [0.62, 0.6, 0.55]],
+        sideL: [R.body, [-0.6, 0.95, 0.42]], sideR: [R.body, [0.6, 0.95, 0.42]] }[part];
       if (!A) return null; this.R.rig.updateMatrixWorld(true);
       const v = new T.Vector3(...A[1]); A[0].localToWorld(v); v.project(this.camera);
       const r = this.el.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
@@ -283,6 +334,12 @@
     mouthPoint() {
       const v = new T.Vector3(); this.R.mouth.getWorldPosition(v); v.project(this.camera);
       const r = this.el.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+    }
+    wear(name, on) {
+      if (on === false && !this.acc[name]) return;
+      const g = this.acc[name] || (this.acc[name] = buildAcc(this, name));
+      g.visible = on !== false; if (g.visible) g.userData.t0 = performance.now();
+      if (g.userData.sleeves) g.userData.sleeves.forEach(s => s.visible = g.visible);
     }
     glow(part) {
       if (!this.glowMesh[part]) {
@@ -294,8 +351,9 @@
     }
     update(t, dt) {
       const R = this.R, S = this.states, has = k => S.has(k), age = k => (performance.now() - S.get(k)) / 1000, k = Math.min(1, dt * 12);
-      const sleep = has('sleep'), joy = has('joy');
-      R.body.scale.set(1, 1 + 0.018 * Math.sin(t * (sleep ? 1.3 : 2.2)), 1);
+      const sleep = has('sleep'), joy = has('joy'), happy = joy || has('purr') || has('pat'), sleepy = has('sleepy') && !sleep;
+      const yawn = sleepy ? Math.max(0, Math.sin(((t % 6.5) / 6.5) * Math.PI * 2 - 1.2)) ** 3 : 0;
+      R.body.scale.set(1, 1 + 0.018 * Math.sin(t * (sleep ? 1.3 : 2.2)) + (has('purr') ? 0.006 * Math.sin(t * 70) : 0), 1);
       let py = 0, sx = 1, sy = 1, ry = 0, rz = 0;
       if (has('hop')) {
         const a = (age('hop') % 0.55) / 0.55;
@@ -307,17 +365,26 @@
       if (has('spin')) ry = ((age('spin') % 1) / 1) * Math.PI * 2;
       if (has('giggle')) rz = 0.07 * Math.sin(t * 42);
       if (has('dance')) { rz += 0.11 * Math.sin(t * 9); py += 0.09 * Math.abs(Math.sin(t * 9)); }
-      R.rig.position.y = py; R.rig.rotation.set(0, ry, rz); R.rig.scale.set(sx, sy, sx);
-      const bs = 1 - py * 0.5; this.blob.scale.set(bs, bs, 1); this.blob.material.opacity = 0.6 * bs;
+      if (has('shakeoff')) { const a = age('shakeoff'), d = Math.max(0, 1 - a / 1.3); rz += 0.22 * Math.sin(a * 38) * d; ry += 0.25 * Math.sin(a * 38 + 1) * d; }
+      const sit = has('sit'); if (sit) { py += 0.3; sx *= 0.88; sy *= 0.88; }
+      const mo = this.mo, direct = has('hop') || has('spin') || has('giggle') || has('dance') || has('shakeoff'), ke = direct ? 1 : Math.min(1, dt * 9);
+      if (!has('spin')) mo.ry = ((mo.ry + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      mo.py += (py - mo.py) * ke; mo.ry += (ry - mo.ry) * ke; mo.rz += (rz - mo.rz) * ke; mo.sx += (sx - mo.sx) * ke; mo.sy += (sy - mo.sy) * ke;
+      R.rig.position.y = mo.py; R.rig.rotation.set(0, mo.ry, mo.rz); R.rig.scale.set(mo.sx, mo.sy, mo.sx);
+      const lift = sit ? 0 : mo.py, bs = Math.max(0, 1 - lift * 0.5); this.blob.scale.set(bs, bs, 1); this.blob.material.opacity = (sit ? 0 : 0.6) * bs;
 
       const tgt = this.target || this.camera.position;
       const hp = new T.Vector3(); R.head.getWorldPosition(hp);
       let wantY = clamp(Math.atan2(tgt.x - hp.x, tgt.z - hp.z) * 0.5, 0.42), wantX = clamp(-Math.atan2(tgt.y - hp.y - 0.7, Math.hypot(tgt.x - hp.x, tgt.z - hp.z)) * 0.4, 0.28);
-      if (sleep || has('spin') || has('still')) { wantY = 0; wantX = 0; }
+      if (sleep || has('spin') || has('still') || has('shakeoff')) { wantY = 0; wantX = 0; }
       this.hy += (wantY - this.hy) * k * 0.6; this.hx += (wantX - this.hx) * k * 0.6;
       let hx = this.hx, hy = this.hy, hz = has('still') ? 0 : 0.045 * Math.sin(t * 1.3);
       if (has('dance')) hz += 0.12 * Math.sin(t * 9 + 1);
       if (sleep) { hx = 0.28; hz = 0.12 + 0.03 * Math.sin(t * 1.3); }
+      if (sleepy) { hx += 0.12 + 0.05 * Math.sin(t * 0.9) - yawn * 0.4; hz += 0.06 * Math.sin(t * 0.7); }
+      if (has('purr') || has('pat')) hz += 0.16 + 0.03 * Math.sin(t * 3);
+      if (has('drink')) hx = -0.24 + 0.03 * Math.sin(t * 9);
+      if (has('shakeoff')) hz -= 0.3 * Math.sin(age('shakeoff') * 38) * Math.max(0, 1 - age('shakeoff') / 1.3);
       if (has('listen')) hz = 0.24;
       if (has('nod')) hx += 0.24 * Math.max(0, Math.sin(age('nod') * Math.PI * 4));
       if (has('shake')) hy += 0.4 * Math.sin(age('shake') * Math.PI * 4);
@@ -332,7 +399,8 @@
       }
       let lid = -0.62;
       if (has('listen')) lid = -0.72;
-      if (joy) lid = 1.05;
+      if (sleepy) lid = 0.32 + yawn * 1.1;
+      if (happy) lid = 1.05;
       if (sleep || has('blink') || (has('blink2') && age('blink2') % 0.3 < 0.15)) lid = 1.62;
       for (const e of R.eyes) { e.lidG.rotation.x += (lid - e.lidG.rotation.x) * Math.min(1, dt * 26); e.hl.visible = e.lidG.rotation.x < 0.55; }
 
@@ -343,6 +411,8 @@
         if (has('twitch') && i === 1) z += 0.25 * Math.sin(age('twitch') * 40);
         if (has('listen') && i === 1) { z += this.kind === 'dog' ? -0.55 : 0.12; x = this.kind === 'dog' ? -0.3 : 0; }
         if (joy) z += s * (this.kind === 'dog' ? -0.12 : 0.06);
+        if (has('shakeoff')) z += s * 0.5 * Math.sin(age('shakeoff') * 38 + i) * Math.max(0, 1 - age('shakeoff') / 1.3);
+        if (sleepy) z += s * (this.kind === 'dog' ? 0.06 : -0.12);
         g.rotation.z += (z - g.rotation.z) * k; g.rotation.x += (x - g.rotation.x) * k;
       });
       if (this.kind === 'dog') R.tail.rotation.z = -0.35 + (sleep ? 0.05 : 0.45 * Math.sin(t * (has('wagfast') ? 30 : joy ? 20 : 12)));
@@ -358,6 +428,8 @@
         if (has('wave') && i === 1) { z = 2.45 + 0.3 * Math.sin(age('wave') * 15); x = -0.2; }
         if (joy && !has('clap') && !has('wave')) { z = s * 0.7; x = -0.3; }
         if (has('dance')) { z = s * (1.1 + 0.45 * Math.sin(t * 9 + i * Math.PI)); x = -0.25; }
+        if (has('pat')) { z = -s * 0.18; x = -1.05 + (i ? 0.16 * Math.max(0, Math.sin(age('pat') * 11)) : 0); }
+        if (has('drink') && i === 1) { z = -0.55; x = -1.35; }
         g.rotation.z += (z - g.rotation.z) * Math.min(1, dt * 16); g.rotation.x += (x - g.rotation.x) * Math.min(1, dt * 16);
         g.visible = !has('peek') && !(has('nose') && i === 1);
       });
@@ -365,9 +437,13 @@
       R.npaw.visible = has('nose'); if (R.npaw.visible) R.npaw.position.set(-0.03 * Math.sin(t * 20), -0.02 * Math.sin(t * 20), 0);
 
       let m = this.m; if (joy) m = Math.max(m, 0.42); if (has('ahh')) m = 0.95;
+      if (sleepy) m = Math.max(m, yawn * 0.95); if (has('drink')) m = Math.max(m, 0.3 + 0.2 * Math.sin(t * 14));
       R.mouth.visible = m > 0.03; R.mouth.scale.set(1 + m * 0.2, Math.max(0.01, m), 1); R.smile.visible = m < 0.3;
-      const cs = joy ? 1.3 : 1; R.cheeks.forEach(c => { c.scale.x += (0.14 * cs - c.scale.x) * k; c.scale.y += (0.085 * cs - c.scale.y) * k; });
+      const cs = happy ? 1.3 : 1; R.cheeks.forEach(c => { c.scale.x += (0.14 * cs - c.scale.x) * k; c.scale.y += (0.085 * cs - c.scale.y) * k; });
       this.zz.style.display = sleep ? 'block' : 'none';
+      for (const n in this.acc) { const g = this.acc[n]; if (!g.visible) continue; const a = Math.min(1, (performance.now() - g.userData.t0) / 450), e = a < 1 ? 1 + 0.25 * Math.sin(a * Math.PI) : 1;
+        if (n !== 'pj') g.scale.setScalar((n === 'cap' ? (this.kind === 'cat' ? 0.74 : 0.84) : 1) * Math.max(0.01, a) * e);
+        if (g.userData.tip) g.userData.tip.position.x = 0.04 * Math.sin(t * 2.2); }
 
       const now = performance.now();
       for (const p in this.glowMesh) { const on = now < (this.glowUntil[p] || 0), gm = this.glowMesh[p]; gm.mat.opacity = on ? 0.32 * (0.5 + 0.5 * Math.sin(t * 9)) : 0; gm.list.forEach(g => g.visible = on); }
@@ -381,15 +457,22 @@
     }
   }
 
-  let last = performance.now();
+  let last = performance.now(), frame = 0;
   (function loop() {
     requestAnimationFrame(loop);
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now;
-    for (const p of LIVE) {
-      if (!p.el.isConnected || !p.el.offsetParent) continue;
-      if (!p.sized) p.resize(); if (!p.sized) continue;
+    const now = performance.now(), d = now - last, t = now / 1000; last = now; frame++;
+    const vis = []; for (const p of LIVE) if (p.el.isConnected && p.el.offsetParent) vis.push(p);
+    if (!vis.length) return;
+    Q.ema = Q.ema * 0.94 + Math.min(100, d) * 0.06;
+    if (Q.ema > 30 && Q.lvl < 3 && now - Q.changed > 2500 && frame > 90) { Q.lvl++; Q.changed = now; Q.ema = 20; LIVE.forEach(applyQ); }
+    const skip = vis.length > 1 || Q.lvl >= 3;
+    vis.forEach((p, i) => {
+      if (skip && (frame + i) % 2) return;
+      if (!p.sized) p.resize(); if (!p.sized) return;
+      const dt = Math.min(0.06, p.lastT ? (now - p.lastT) / 1000 : 0.016); p.lastT = now;
       p.update(t, dt); p.renderer.render(p.scene, p.camera);
-    }
+    });
   })();
+  Pal3D.quality = () => Q.lvl;
   window.Pal3D = Pal3D;
 })();
